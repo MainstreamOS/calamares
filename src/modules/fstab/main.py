@@ -265,9 +265,12 @@ class FstabGenerator(object):
 
         options = self.get_mount_options(mount_point)
 
-        if mount_point == "/" and filesystem != "btrfs":
+        # btrfs and xfs get no boot-time fsck: fsck.btrfs does nothing, fsck.xfs only runs xfs_repair when a
+        # check is forced, and fsck.xfs is a /bin/sh script that cannot even start in a systemd-based initramfs.
+        no_fsck = filesystem in ("btrfs", "xfs")
+        if mount_point == "/" and not no_fsck:
             check = 1
-        elif mount_point and mount_point != "swap" and filesystem != "btrfs":
+        elif mount_point and mount_point != "swap" and not no_fsck:
             check = 2
         else:
             check = 0
