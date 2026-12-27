@@ -29,6 +29,8 @@
 #include <QSettings>
 #include <QTextStream>
 
+#include <algorithm>
+
 namespace
 {
 QStringList
@@ -183,6 +185,18 @@ findLegacyKeymap( const QString& layout, const QString& model, const QString& va
     return name;
 }
 
+// The variants in the order of the layouts they belong to. An empty one keeps its
+// place, or the other layout would be given a variant it does not have.
+static QStringList
+alignedVariants( const AdditionalLayoutInfo& extra, const QString& variant )
+{
+    if ( extra.additionalLayout.isEmpty() || ( extra.additionalVariant.isEmpty() && variant.isEmpty() ) )
+    {
+        return { variant };
+    }
+    return { extra.additionalVariant, variant };
+}
+
 QString
 SetKeyboardLayoutJob::findLegacyKeymap() const
 {
@@ -225,30 +239,42 @@ SetKeyboardLayoutJob::writeVConsoleData( const QString& vconsoleConfPath, const 
         }
     }
 
-    // Write out the existing lines and replace the KEYMAP= line
+    // Plymouth asks for the disk passphrase in the XKB layout when there is one, and
+    // the console keymaps have no exact match for some of them.
+    QList< QPair< QString, QString > > settings { { "KEYMAP=", keymap } };
+    const QStringList layouts = removeEmpty( { m_additionalLayoutInfo.additionalLayout, m_layout } );
+    if ( !layouts.isEmpty() )
+    {
+        settings << qMakePair( QStringLiteral( "XKBLAYOUT=" ), layouts.join( "," ) )
+                 << qMakePair( QStringLiteral( "XKBMODEL=" ), m_model )
+                 << qMakePair( QStringLiteral( "XKBVARIANT=" ),
+                               alignedVariants( m_additionalLayoutInfo, m_variant ).join( "," ) )
+                 << qMakePair( QStringLiteral( "XKBOPTIONS=" ),
+                               m_additionalLayoutInfo.additionalLayout.isEmpty() ? QString()
+                                                                                 : m_additionalLayoutInfo.groupSwitcher );
+    }
+
+    // Write out the existing lines, without the ones set here
     if ( !file.open( QIODevice::WriteOnly | QIODevice::Text ) )
     {
         cError() << "Could not open" << file.fileName() << "for writing.";
         return false;
     }
     QTextStream stream( &file );
-    bool found = false;
     for ( const QString& existingLine : std::as_const( existingLines ) )
     {
-        if ( existingLine.trimmed().startsWith( "KEYMAP=" ) )
-        {
-            stream << "KEYMAP=" << keymap << '\n';
-            found = true;
-        }
-        else
+        const QString line = existingLine.trimmed();
+        if ( std::none_of( settings.cbegin(), settings.cend(), [ & ]( const auto& s ) { return line.startsWith( s.first ); } ) )
         {
             stream << existingLine << '\n';
         }
     }
-    // Add a KEYMAP= line if there wasn't any
-    if ( !found )
+    for ( const auto& setting : std::as_const( settings ) )
     {
-        stream << "KEYMAP=" << keymap << '\n';
+        if ( !setting.second.isEmpty() )
+        {
+            stream << setting.first << setting.second << '\n';
+        }
     }
     stream.flush();
     file.close();
@@ -280,7 +306,7 @@ SetKeyboardLayoutJob::writeX11Data( const QString& keyboardConfPath ) const
 
 
     const QStringList layouts = removeEmpty( { m_additionalLayoutInfo.additionalLayout, m_layout } );
-    const QStringList variants = removeEmpty( { m_additionalLayoutInfo.additionalVariant, m_variant } );
+    const QStringList variants = alignedVariants( m_additionalLayoutInfo, m_variant );
     stream << "        Option \"XkbLayout\" \"" << layouts.join( "," ) << "\"\n";
     stream << "        Option \"XkbVariant\" \"" << variants.join( "," ) << "\"\n";
     if ( !m_additionalLayoutInfo.additionalLayout.isEmpty() )
@@ -314,7 +340,7 @@ SetKeyboardLayoutJob::writeDefaultKeyboardData( const QString& defaultKeyboardPa
     QTextStream stream( &file );
 
     const QStringList layouts = removeEmpty( { m_additionalLayoutInfo.additionalLayout, m_layout } );
-    const QStringList variants = removeEmpty( { m_additionalLayoutInfo.additionalVariant, m_variant } );
+    const QStringList variants = alignedVariants( m_additionalLayoutInfo, m_variant );
     stream << "# KEYBOARD CONFIGURATION FILE\n\n"
               "# Consult the keyboard(5) manual page.\n\n";
 
