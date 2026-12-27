@@ -444,6 +444,42 @@ applyGnome( const BasicLayoutInfo& settings, AdditionalLayoutInfo& extra )
 }
 
 
+// Hyprland reads the layout only when its configuration loads, so the running
+// session is told directly. Otherwise passwords are typed in the old layout.
+static void
+applyHyprland( const BasicLayoutInfo& settings, const AdditionalLayoutInfo& extra )
+{
+    QString layout = settings.selectedLayout;
+    QString variant = settings.selectedVariant;
+    QString option;
+    if ( !extra.additionalLayout.isEmpty() )
+    {
+        layout = extra.additionalLayout + "," + layout;
+        variant = extra.additionalVariant + "," + variant;
+        option = extra.groupSwitcher;
+    }
+
+    // "custom" is what an unrecognized layout is called at startup, not a layout.
+    static const QRegularExpression plain( QStringLiteral( "\\A[A-Za-z0-9_,:-]*\\z" ) );
+    if ( layout.isEmpty() || settings.selectedLayout == QStringLiteral( "custom" )
+         || !plain.match( layout + variant + option ).hasMatch() )
+    {
+        return;
+    }
+
+    const QString lua
+        = QStringLiteral( "hl.config({ input = { kb_layout = \"%1\", kb_variant = \"%2\", kb_options = \"%3\" } })" )
+              .arg( layout, variant, option );
+    QProcess hyprctl;
+    hyprctl.start( QStringLiteral( "hyprctl" ), { QStringLiteral( "eval" ), lua } );
+    if ( !hyprctl.waitForFinished( 3000 ) || hyprctl.exitCode() != 0 )
+    {
+        cWarning() << "Could not set the keyboard layout of the running session."
+                   << hyprctl.readAllStandardOutput() << hyprctl.readAllStandardError();
+    }
+}
+
+
 void
 Config::apply()
 {
@@ -463,6 +499,10 @@ Config::apply()
     if ( m_configureGnome )
     {
         applyGnome( m_current, m_additionalLayoutInfo );
+    }
+    if ( !qEnvironmentVariableIsEmpty( "HYPRLAND_INSTANCE_SIGNATURE" ) )
+    {
+        applyHyprland( m_current, m_additionalLayoutInfo );
     }
     m_applyTimer.stop();
     // Writing /etc/ files is not needed "live"
