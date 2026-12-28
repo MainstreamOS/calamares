@@ -27,6 +27,8 @@ STATICTEST bool hasUnencryptedSeparateBoot();
 
 STATICTEST bool hasEncryptedRoot();
 
+STATICTEST bool hasNonGrubEfiBootLoader( const QString& efiBootLoader, const QString& efiBootLoaderVar );
+
 class LuksBootKeyFileTests : public QObject
 {
     Q_OBJECT
@@ -40,6 +42,7 @@ private Q_SLOTS:
     void testMountPoint();
     void testIsEncrypted();
     void testAnyPartition();
+    void testNonGrubEfiBootLoader();
 };
 
 void
@@ -159,6 +162,39 @@ LuksBootKeyFileTests::testAnyPartition()
     QVERIFY( !anyPartition( []( const QVariantMap& partdata ) { return hasMountPoint( partdata, QString() ); } ) );
 
     QVERIFY( hasUnencryptedSeparateBoot() );
+}
+
+void
+LuksBootKeyFileTests::testNonGrubEfiBootLoader()
+{
+    auto* gs = Calamares::JobQueue::instanceGlobalStorage();
+    QVERIFY( gs );
+
+    const QString firmwareKey = QStringLiteral( "firmwareType" );
+    const QString var = QStringLiteral( "packagechooser_bootloader" );
+    const QString grub = QStringLiteral( "grub" );
+    const QString sdboot = QStringLiteral( "systemd-boot" );
+
+    // Not EFI, so it is GRUB anyway
+    QVERIFY( !hasNonGrubEfiBootLoader( sdboot, QString() ) );
+    gs->insert( firmwareKey, QStringLiteral( "bios" ) );
+    QVERIFY( !hasNonGrubEfiBootLoader( sdboot, QString() ) );
+
+    gs->insert( firmwareKey, QStringLiteral( "efi" ) );
+    QVERIFY( !hasNonGrubEfiBootLoader( QString(), QString() ) );  // Unknown
+    QVERIFY( !hasNonGrubEfiBootLoader( grub, QString() ) );
+    QVERIFY( !hasNonGrubEfiBootLoader( QStringLiteral( "sb-shim" ), QString() ) );
+    QVERIFY( hasNonGrubEfiBootLoader( sdboot, QString() ) );
+    QVERIFY( hasNonGrubEfiBootLoader( QStringLiteral( "refind" ), QString() ) );
+
+    // The GS variable overrides, once it is set
+    QVERIFY( hasNonGrubEfiBootLoader( sdboot, var ) );
+    QVERIFY( !hasNonGrubEfiBootLoader( QString(), var ) );
+    gs->insert( var, grub );
+    QVERIFY( !hasNonGrubEfiBootLoader( sdboot, var ) );
+    gs->insert( var, sdboot );
+    QVERIFY( hasNonGrubEfiBootLoader( grub, var ) );
+    QVERIFY( hasNonGrubEfiBootLoader( QString(), var ) );
 }
 
 QTEST_GUILESS_MAIN( LuksBootKeyFileTests )

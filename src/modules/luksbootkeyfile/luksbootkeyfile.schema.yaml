@@ -7,3 +7,5 @@ additionalProperties: false
 type: object
 properties:
     luks2Hash: { type: string, enum: [ pbkdf2, argon2i, argon2id, default ] }
+    efiBootLoaderVar: { type: string }
+    efiBootLoader: { type: string }

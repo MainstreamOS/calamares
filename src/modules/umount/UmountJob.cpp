@@ -60,7 +60,7 @@ unmountTargetMounts( const QString& rootMountPoint )
 
     using MtabInfo = Calamares::Partition::MtabInfo;
     auto targetMounts = MtabInfo::fromMtabFilteredByPrefix( targetMountPath );
-    std::sort( targetMounts.begin(), targetMounts.end(), MtabInfo::mountPointOrder );
+    MtabInfo::unmountOrder( targetMounts );
 
     cDebug() << "Read" << targetMounts.count() << "entries from" << targetMountPath;
     for ( const auto& m : std::as_const( targetMounts ) )

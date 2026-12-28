@@ -30,6 +30,7 @@ def write_dmcrypt_conf(partitions, root_mount_point, dmcrypt_conf_path):
     crypto_target = ""
     crypto_source = ""
     unencrypted_separate_boot = any(p["mountPoint"] == "/boot" and "luksMapperName" not in p for p in partitions)
+    has_keyfile = os.path.isfile(os.path.join(root_mount_point, "crypto_keyfile.bin"))
 
     for partition in partitions:
         has_luks = "luksMapperName" in partition
@@ -48,7 +49,7 @@ def write_dmcrypt_conf(partitions, root_mount_point, dmcrypt_conf_path):
                 dmcrypt_file.write("\ntarget=" + crypto_target)
                 dmcrypt_file.write("\nsource=" + crypto_source)
                 # Don't use keyfile if boot is unencrypted, keys must not be stored on unencrypted partitions
-                if not unencrypted_separate_boot:
+                if has_keyfile and not unencrypted_separate_boot:
                     dmcrypt_file.write("\nkey=/crypto_keyfile.bin")
                 dmcrypt_file.write("\n")
 

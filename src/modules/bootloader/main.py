@@ -21,6 +21,7 @@
 #
 
 import fileinput
+import json
 import os
 import re
 import shutil
@@ -43,7 +44,33 @@ file_name_sanitizer = str.maketrans(" /()", "_-__")
 
 
 def pretty_name():
+    """
+    LamBoot's Secure Boot key is enrolled at shim's MokManager screen on the
+    first boot, with the password of the new user account (see
+    install_lamboot()). The install page shows this name while the job runs,
+    so it's the one place the installer can say so. Calamares reads it at
+    the start of the job, when the target is already in place.
+    """
+    if (libcalamares.globalstorage.value("firmwareType") == "efi"
+            and configured_efi_boot_loader() == "lamboot"
+            and lamboot_takes_account_password()):
+        # The install page's status label doesn't wrap, so this stays short.
+        return _("Installing LamBoot. If asked to enroll its key on first boot, "
+                 "press a key within 10 seconds and use your password.")
     return _("Install bootloader.")
+
+
+def configured_efi_boot_loader():
+    """
+    Returns the EFI boot loader this module is configured to install, without
+    the warnings prepare_bootloader() gives when the configuration is missing.
+    """
+    gs_name = libcalamares.job.configuration.get("efiBootLoaderVar")
+    if gs_name:
+        if libcalamares.globalstorage.contains(gs_name):
+            return libcalamares.globalstorage.value(gs_name)
+        return None
+    return libcalamares.job.configuration.get("efiBootLoader")
 
 
 def get_uuid():
@@ -190,7 +217,7 @@ def get_kernel_params(uuid):
 
     if cryptdevice_params:
         kernel_params.extend(cryptdevice_params)
-    else:
+    elif not any(is_zfs_root(partition) for partition in partitions):
         kernel_params.append("root=UUID={!s}".format(uuid))
 
     if swap_uuid:
@@ -867,6 +894,71 @@ def install_refind(efi_directory):
     update_refind_config(efi_directory, installation_root_path)
 
 
+def lamboot_install_supports(lamboot_install, flag):
+    """
+    Returns whether this lamboot-install accepts the command-line option flag,
+    from its --capabilities report (lamboot-install 0.10.1 and later). An older
+    lamboot-install, or a report that can't be read, counts as no.
+    """
+    try:
+        report = check_target_env_output([lamboot_install, "--capabilities"])
+        return flag in json.loads(report).get("flags", [])
+    except (subprocess.CalledProcessError, ValueError, AttributeError, TypeError):
+        return False
+
+
+def lamboot_install_command():
+    return libcalamares.job.configuration.get("lambootInstall", "lamboot-install")
+
+
+def lamboot_takes_account_password():
+    """
+    Returns whether lamboot-install is given the new account's password for
+    the Secure Boot key enrollment: there is a password, and lamboot-install
+    takes one (lamboot-install 0.17.1 and later).
+    """
+    return bool(libcalamares.globalstorage.value("password")) and lamboot_install_supports(
+        lamboot_install_command(), "--mok-password-stdin")
+
+
+def install_lamboot(efi_directory):
+    """
+    Installs the LamBoot bootloader (a memory-safe Rust UEFI bootloader) by
+    running lamboot-install(8) in the target environment. lamboot-install
+    stages the (optionally Secure Boot-signed) .efi to the EFI system
+    partition, registers a UEFI boot entry, and writes Boot Loader
+    Specification entries for the installed kernels. The command name can be
+    overridden with the "lambootInstall" configuration key.
+
+    The kernel parameters come from get_kernel_params() through the target's
+    /etc/kernel/cmdline, which lamboot-install and its kernel hooks read first.
+    Without it, lamboot-install would fall back to /proc/cmdline, which in the
+    target environment is the live system's.
+
+    Under Secure Boot, shim starts LamBoot only once LamBoot's key is enrolled
+    as a Machine Owner Key, and the enrollment is confirmed at shim's
+    MokManager screen on the next boot with a password chosen now. The users
+    module's password is passed on standard input (never on the command line,
+    and Calamares doesn't log a command's input), so the person installing
+    confirms with a password they know. The option for this came with
+    lamboot-install 0.17.1, so it's passed only when lamboot-install lists it.
+
+    :param efi_directory: the EFI system partition mount point in the target.
+    """
+    installation_root_path = libcalamares.globalstorage.value("rootMountPoint")
+    kernel_config_path = os.path.join(installation_root_path, "etc", "kernel")
+    os.makedirs(kernel_config_path, exist_ok=True)
+    with open(os.path.join(kernel_config_path, "cmdline"), "w") as cmdline_file:
+        cmdline_file.write(" ".join(get_kernel_params(get_uuid())))
+
+    command = [lamboot_install_command(), "--esp", efi_directory, "--no-prompt"]
+    stdin = None
+    if lamboot_takes_account_password():
+        command.append("--mok-password-stdin")
+        stdin = libcalamares.utils.obscure(libcalamares.globalstorage.value("password")) + "\n"
+    check_target_env_call(command, stdin)
+
+
 def prepare_bootloader(fw_type, install_hybrid_grub):
     """
     Prepares bootloader.
@@ -916,6 +1008,8 @@ def prepare_bootloader(fw_type, install_hybrid_grub):
         install_secureboot(efi_directory)
     elif efi_boot_loader == "refind" and fw_type == "efi":
         install_refind(efi_directory)
+    elif efi_boot_loader == "lamboot" and fw_type == "efi":
+        install_lamboot(efi_directory)
     elif efi_boot_loader == "grub" or fw_type != "efi":
         install_grub(efi_directory, fw_type, install_hybrid_grub)
     else:

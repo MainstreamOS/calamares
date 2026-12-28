@@ -238,6 +238,28 @@ hasUnencryptedSeparateBoot()
         { return hasMountPoint( partition, QStringLiteral( "/boot" ) ) && !isEncrypted( partition ); } );
 }
 
+/** @brief Checks if the EFI bootloader is anything but GRUB
+ *
+ * Only GRUB (also behind shim) unlocks LUKS and reads the initramfs from
+ * an encrypted /boot; the others load it from the unencrypted ESP.
+ * GS[@p efiBootLoaderVar] overrides @p efiBootLoader when it is set in
+ * global storage; with neither, it is GRUB.
+ */
+STATICTEST bool
+hasNonGrubEfiBootLoader( const QString& efiBootLoader, const QString& efiBootLoaderVar )
+{
+    const auto* gs = Calamares::JobQueue::instanceGlobalStorage();
+    if ( gs->value( QStringLiteral( "firmwareType" ) ).toString() != QStringLiteral( "efi" ) )
+    {
+        return false;
+    }
+
+    const QString bootLoader = !efiBootLoaderVar.isEmpty() && gs->contains( efiBootLoaderVar )
+        ? gs->value( efiBootLoaderVar ).toString()
+        : efiBootLoader;
+    return !bootLoader.isEmpty() && bootLoader != QStringLiteral( "grub" ) && bootLoader != QStringLiteral( "sb-shim" );
+}
+
 Calamares::JobResult
 LuksBootKeyFileJob::exec()
 {
@@ -290,6 +312,13 @@ LuksBootKeyFileJob::exec()
         return Calamares::JobResult::ok();
     }
 
+    if ( hasNonGrubEfiBootLoader( m_efiBootLoader, m_efiBootLoaderVar ) )
+    {
+        // initramfs is on the unencrypted ESP, keyfile must not be used.
+        cDebug() << Logger::SubEntry << "initramfs is on the EFI system partition, skipping keyfile creation.";
+        return Calamares::JobResult::ok();
+    }
+
     if ( s.devices.first().passphrase.isEmpty() )
     {
         cDebug() << Logger::SubEntry << "No root passphrase.";
@@ -338,6 +367,9 @@ LuksBootKeyFileJob::setConfigurationMap( const QVariantMap& configurationMap )
         }
         return value.toLower();
     }( Calamares::getString( configurationMap, QStringLiteral( "luks2Hash" ), QString() ) );
+
+    m_efiBootLoader = Calamares::getString( configurationMap, QStringLiteral( "efiBootLoader" ) );
+    m_efiBootLoaderVar = Calamares::getString( configurationMap, QStringLiteral( "efiBootLoaderVar" ) );
 }
 
 CALAMARES_PLUGIN_FACTORY_DEFINITION( LuksBootKeyFileJobFactory, registerPlugin< LuksBootKeyFileJob >(); )

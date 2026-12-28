@@ -53,7 +53,7 @@ ClearTempMountsJob::exec()
     {
         return Calamares::JobResult::ok();
     }
-    std::sort( targetMounts.begin(), targetMounts.end(), MtabInfo::mountPointOrder );
+    MtabInfo::unmountOrder( targetMounts );
 
     QStringList goodNews;
     for ( const auto& m : std::as_const( targetMounts ) )

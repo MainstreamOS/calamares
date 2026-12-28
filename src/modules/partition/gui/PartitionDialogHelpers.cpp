@@ -17,6 +17,7 @@
 
 #include "GlobalStorage.h"
 #include "JobQueue.h"
+#include "partition/FileSystem.h"
 #include "utils/Logger.h"
 
 #include <kpmcore/fs/filesystem.h>
@@ -98,70 +99,71 @@ validateMountPoint( PartitionCoreModule* core, const QString& mountPoint, const 
     {
         msg = CreatePartitionDialog::tr( "Mountpoint must start with a <tt>/</tt>.", "@info" );
         ok = false;
-    } else {
-        // Validate the chosen filesystem + mountpoint combination.
+    }
+    else
+    {
         FileSystem::Type selectedFsType;
         PartUtils::canonicalFilesystemName( fileSystem, &selectedFsType );
-        bool fsTypeIsAllowed = false;
-        if ( selectedFsType == FileSystem::Type::Unknown )
-        {
-            fsTypeIsAllowed = true;
-        }
-        else
-        {
-            QList< FileSystem::Type > anyAllowedFsTypes = core->dirFSRestrictLayout().anyAllowedFSTypes();
-            for ( auto& anyAllowedFsType : anyAllowedFsTypes )
-            {
-                if ( selectedFsType == anyAllowedFsType )
-                {
-                    fsTypeIsAllowed = true;
-                    break;
-                }
-            }
-        }
-
-        bool fsTypeIsAllowedForMountPoint = false;
         // We allow arbitrary unmountable filesystems here since an
         // unmountable filesystem has no mount point associated with it, thus
         // any filesystem restriction we'd find at this point would be
         // irrelevant.
-        if ( selectedFsType == FileSystem::Type::Unknown || s_unmountableFS.contains( selectedFsType ) )
+        if ( selectedFsType != FileSystem::Type::Unknown )
         {
-            fsTypeIsAllowedForMountPoint = true;
-        }
-        else
-        {
-            QList< FileSystem::Type > allowedFsTypes = core->dirFSRestrictLayout().allowedFSTypes( mountPoint, inUse, false );
-            for ( auto& allowedFsType : allowedFsTypes )
+            auto& restrictions = core->dirFSRestrictLayout();
+            const auto globalFsTypes = restrictions.anyAllowedFSTypes();
+            const auto mountPointFsTypes = restrictions.allowedFSTypes( mountPoint, inUse, false );
+            const bool allowedForMountPoint
+                = s_unmountableFS.contains( selectedFsType ) || mountPointFsTypes.contains( selectedFsType );
+            if ( !globalFsTypes.contains( selectedFsType ) || !allowedForMountPoint )
             {
-                if ( selectedFsType == allowedFsType )
+                QStringList allowedFilesystems;
+                for ( const auto fsType : globalFsTypes )
                 {
-                    fsTypeIsAllowedForMountPoint = true;
-                    break;
+                    const bool canUseForSelection = s_unmountableFS.contains( fsType )
+                        ? mountPoint.isEmpty()
+                        : mountPointFsTypes.contains( fsType );
+                    if ( canUseForSelection )
+                    {
+                        allowedFilesystems.append( Calamares::Partition::prettyNameForFileSystemType( fsType ) );
+                    }
                 }
-            }
-        }
+                allowedFilesystems.removeDuplicates();
+                allowedFilesystems.sort( Qt::CaseInsensitive );
 
-        auto& restrictions = core->dirFSRestrictLayout();
-        if ( !fsTypeIsAllowed ) {
-            const QString reason = restrictions.restrictionMessage( QStringLiteral( "any" ) );
-            msg = reason.isEmpty()
-                ? CreatePartitionDialog::tr( "Filesystem is prohibited by this distro. Consider selecting another one.", "@info" )
-                : reason;
-            ok = !restrictions.isEnforced();
-        }
-        else if ( !fsTypeIsAllowedForMountPoint ) {
-            const QString reason = restrictions.restrictionMessage( mountPoint );
-            msg = reason.isEmpty()
-                ? CreatePartitionDialog::tr( "Filesystem is prohibited for use on this mountpoint. Consider selecting a different filesystem or mountpoint.", "@info" )
-                : reason;
-            ok = !restrictions.isEnforced();
+                if ( allowedFilesystems.isEmpty() )
+                {
+                    msg = CreatePartitionDialog::tr( "No filesystems are allowed for this selection.", "@info" );
+                }
+                else
+                {
+                    const QString filesystemList = allowedFilesystems.join( QStringLiteral( ", " ) );
+                    if ( mountPoint.isEmpty() )
+                    {
+                        msg = CreatePartitionDialog::tr( "Choose one of the allowed filesystems (%1).", "@info" )
+                                  .arg( filesystemList );
+                    }
+                    else
+                    {
+                        msg = CreatePartitionDialog::tr( "%1 only allows these filesystems (%2).", "@info" )
+                                  .arg( mountPoint, filesystemList );
+                    }
+                }
+
+                const QString reason = restrictions.restrictionMessage(
+                    globalFsTypes.contains( selectedFsType ) ? mountPoint : QStringLiteral( "any" ) );
+                if ( !reason.isEmpty() )
+                {
+                    msg = reason;
+                }
+                ok = !restrictions.isEnforced();
+            }
         }
     }
 
     if ( label )
     {
-        label->setWordWrap( true );
+        label->setTextFormat( ok ? Qt::PlainText : Qt::AutoText );
         label->setText( msg );
     }
     if ( button )

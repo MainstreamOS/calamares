@@ -104,6 +104,8 @@ struct DLLEXPORT MtabInfo
     static bool deviceOrder( const MtabInfo& a, const MtabInfo& b ) { return a.device > b.device; }
     /// @brief Predicate to sort MtabInfo objects by mount-point
     static bool mountPointOrder( const MtabInfo& a, const MtabInfo& b ) { return a.mountPoint > b.mountPoint; }
+    /// @brief Reverses @p mounts (mount table order) so stacked mounts unmount top first
+    static void unmountOrder( QList< MtabInfo >& mounts );
 };
 
 }  // namespace Partition

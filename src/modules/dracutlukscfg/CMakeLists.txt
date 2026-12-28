@@ -11,3 +11,5 @@ calamares_add_plugin(dracutlukscfg
     SHARED_LIB
     NO_CONFIG
 )
+
+calamares_add_test(dracutlukscfgtest SOURCES Tests.cpp DracutLuksCfgJob.cpp)

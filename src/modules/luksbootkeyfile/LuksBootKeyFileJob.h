@@ -35,6 +35,8 @@ public:
 
 private:
     QString m_luks2Hash;
+    QString m_efiBootLoader;
+    QString m_efiBootLoaderVar;
 };
 
 CALAMARES_PLUGIN_FACTORY_DECLARATION( LuksBootKeyFileJobFactory )

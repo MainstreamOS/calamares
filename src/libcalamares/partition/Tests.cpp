@@ -9,12 +9,14 @@
  */
 
 #include "Global.h"
+#include "Mount.h"
 #include "PartitionSize.h"
 
 #include "GlobalStorage.h"
 #include "utils/Logger.h"
 
 #include <QObject>
+#include <QTemporaryFile>
 #include <QtTest/QtTest>
 
 using SizeUnit = Calamares::Partition::SizeUnit;
@@ -41,6 +43,8 @@ private Q_SLOTS:
     void testFilesystemGS();
 
     void testAlignment();
+
+    void testUnmountOrder();
 };
 
 PartitionServiceTests::PartitionServiceTests() {}
@@ -266,6 +270,41 @@ constexpr auto LOGICAL_SIZE = 512;
     QVERIFY( first <= last );
     QCOMPARE( first % 8, 0 );
     QCOMPARE( last % 8, 7 );
+}
+
+void
+PartitionServiceTests::testUnmountOrder()
+{
+    using Calamares::Partition::MtabInfo;
+
+    // /boot and /boot/efi mounted twice, as refind-install does
+    QTemporaryFile mtab;
+    QVERIFY( mtab.open() );
+    mtab.write( "/dev/vda3 /tmp/calamares-root-t ext4 rw 0 0\n"
+                "/dev/vda2 /tmp/calamares-root-t/boot ext4 rw 0 0\n"
+                "/dev/vda1 /tmp/calamares-root-t/boot/efi vfat rw 0 0\n"
+                "proc /tmp/calamares-root-t/proc proc rw 0 0\n"
+                "/dev/vda2 /tmp/calamares-root-t/boot ext4 rw 0 0\n"
+                "/dev/vda1 /tmp/calamares-root-t/boot/efi vfat rw 0 0\n"
+                "/dev/sda1 /media/other ext4 rw 0 0\n" );
+    mtab.close();
+
+    auto mounts = MtabInfo::fromMtabFilteredByPrefix( QStringLiteral( "/tmp/calamares-root-t/" ), mtab.fileName() );
+    QCOMPARE( mounts.count(), 5 );
+    MtabInfo::unmountOrder( mounts );
+
+    // upper pair first
+    const QStringList expected { "/dev/vda1 /tmp/calamares-root-t/boot/efi",
+                                 "/dev/vda2 /tmp/calamares-root-t/boot",
+                                 "proc /tmp/calamares-root-t/proc",
+                                 "/dev/vda1 /tmp/calamares-root-t/boot/efi",
+                                 "/dev/vda2 /tmp/calamares-root-t/boot" };
+    QStringList got;
+    for ( const auto& m : std::as_const( mounts ) )
+    {
+        got.append( m.device + ' ' + m.mountPoint );
+    }
+    QCOMPARE( got, expected );
 }
 
 QTEST_GUILESS_MAIN( PartitionServiceTests )

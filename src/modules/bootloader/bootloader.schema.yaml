@@ -21,6 +21,7 @@ properties:
     grubCfg:  { type: string }
     grubProbe: { type: string }
     efiBootMgr: { type: string }
+    lambootInstall: { type: string }
 
     efiBootloaderId:  { type: string }
     installEFIFallback: { type: boolean }

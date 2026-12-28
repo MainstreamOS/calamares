@@ -105,7 +105,8 @@ ExecutionViewStep::ExecutionViewStep( QObject* parent )
             { "icons/terminal.svg",
               "utilities-log-viewer", "utilities-terminal", "text-x-log", "text-x-changelog", "preferences-log" },
             QSize( 32, 32 ) ),
-        "Toggle log" );
+        QString() );
+    CALAMARES_RETRANSLATE( toggleLogAction->setText( tr( "Toggle log", "@action" ) ); );
     auto toggleLogButton = dynamic_cast< QToolButton* >( toolBar->widgetForAction( toggleLogAction ) );
     connect( toggleLogButton, &QToolButton::clicked, this, &ExecutionViewStep::toggleLog );
 

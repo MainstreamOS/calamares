@@ -84,6 +84,12 @@ hasUnencryptedSeparateBoot()
     return false;
 }
 
+static bool
+hasKeyfile()
+{
+    return QFile::exists( rootMountPoint() + QStringLiteral( "/crypto_keyfile.bin" ) );
+}
+
 static QString
 swapOuterUuid()
 {
@@ -139,7 +145,8 @@ DracutLuksCfgJob::exec()
         }
         QTextStream outStream( &configFile );
         outStream << CONFIG_FILE_HEADER
-                  << ( hasUnencryptedSeparateBoot() ? CONFIG_FILE_CRYPTTAB_LINE : CONFIG_FILE_CRYPTTAB_KEYFILE_LINE );
+                  << ( hasUnencryptedSeparateBoot() || !hasKeyfile() ? CONFIG_FILE_CRYPTTAB_LINE
+                                                                     : CONFIG_FILE_CRYPTTAB_KEYFILE_LINE );
         const QString swapOuterUuid = ::swapOuterUuid();
         if ( !swapOuterUuid.isEmpty() )
         {

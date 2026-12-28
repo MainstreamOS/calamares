@@ -19,6 +19,8 @@
 #include <QDir>
 #include <QTemporaryDir>
 
+#include <algorithm>
+
 namespace Calamares
 {
 namespace Partition
@@ -153,6 +155,12 @@ MtabInfo::fromMtabFilteredByPrefix( const QString& mountPrefix, const QString& m
         }
     } while ( !f.atEnd() );
     return l;
+}
+
+void
+MtabInfo::unmountOrder( QList< MtabInfo >& mounts )
+{
+    std::reverse( mounts.begin(), mounts.end() );
 }
 
 }  // namespace Partition
